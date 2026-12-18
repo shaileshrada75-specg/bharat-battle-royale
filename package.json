@@ -1,0 +1,8 @@
+{
+  "name": "bharat-battle-royale-3d",
+  "version": "1.2.0",
+  "description": "Bharat Battle Royale 3D - Email + Google + Phone OTP + Custom HUD (SUDHEEP)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "express": "^4.19.2", "socket.io": "^4.7.5" }
+}
