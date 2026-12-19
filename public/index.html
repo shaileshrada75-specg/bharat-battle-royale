@@ -1060,7 +1060,7 @@
       const wrap = new THREE.Group(); wrap.add(model);
       loadedSoldierScene = wrap;
       if (gameMode === 'lobby') rebuildLobbyModels();
-    }, undefined, (err) => console.warn('GLTF not loaded, using fallback:', err));
+    }, undefined, (err) => { console.warn('GLTF not loaded, using fallback:', err); if (gameMode === 'lobby') rebuildLobbyModels(); });
 
     const MAX_MAP_RADIUS = 231;
     function keepInsideMap(pos) {
@@ -1423,22 +1423,33 @@
     function openDrawer(mode) { document.getElementById('drawer-title').innerText = mode === 'characters' ? 'SELECT OPERATIVE' : 'SQUAD & ROOM INVITE'; document.getElementById('drawer-modal').style.display = 'flex'; }
     function closeDrawer() { document.getElementById('drawer-modal').style.display = 'none'; }
     function renderLobbyList() {
-      const list = document.getElementById('player-list');
-      list.innerHTML = '';
-      const arr = firebasePlayersList.length > 0 ? firebasePlayersList : [{ id: myId, name: userProfile.name, level: userProfile.level, online: true, team: myTeam }];
-      document.getElementById('lobby-pcount').innerText = arr.filter(p => p.online).length || arr.length;
-      const roomCode = getCurrentRoomCode();
-      arr.forEach(p => {
-        const isSelf = currentUser && p.id === currentUser.uid;
-        const alreadyInvited = sentInvites.has(`${roomCode}_${p.id}`);
-        const div = document.createElement('div');
-        div.className = 'friend-row';
-        const actionHtml = isSelf
-          ? `<span class="f-team-tag">T${p.team || 1}</span>`
-          : `<button class="f-invite-btn" ${(!p.online || alreadyInvited) ? 'disabled' : ''} onclick="sendLobbyInvite('${p.id}', '${(p.name || 'Friend').replace(/'/g, '')}', ${myTeam})">${alreadyInvited ? 'SENT' : 'INVITE'}</button>`;
-        div.innerHTML = `<div class="f-left"><div class="f-av">${(p.name || 'P')[0].toUpperCase()}</div><div style="min-width:0;"><div class="f-name">${p.name}</div><div class="f-online">${p.online ? '● ONLINE' : '○ OFFLINE'} • LV ${p.level || 1}</div></div></div>${actionHtml}`;
-        list.appendChild(div);
-      });
+      try {
+        const list = document.getElementById('player-list');
+        if (!list) return;
+        list.innerHTML = '';
+        const baseArr = Array.isArray(firebasePlayersList) && firebasePlayersList.length > 0
+          ? firebasePlayersList
+          : [{ id: myId, name: userProfile.name || 'Veer-01', level: userProfile.level || 1, online: true, team: myTeam }];
+        const onlineCount = baseArr.filter(p => p && p.online).length;
+        const countEl = document.getElementById('lobby-pcount');
+        if (countEl) countEl.innerText = onlineCount || baseArr.length;
+        const roomCode = getCurrentRoomCode();
+        baseArr.forEach(p => {
+          if (!p) return;
+          const safeName = String(p.name || 'Player').replace(/[<>&'"]/g, '');
+          const isSelf = currentUser && p.id === currentUser.uid;
+          const alreadyInvited = sentInvites.has(`${roomCode}_${p.id}`);
+          const div = document.createElement('div');
+          div.className = 'friend-row';
+          const actionHtml = isSelf
+            ? `<span class="f-team-tag">T${p.team || 1}</span>`
+            : `<button class="f-invite-btn" ${(!p.online || alreadyInvited) ? 'disabled' : ''} onclick="sendLobbyInvite('${p.id}', '${safeName}', ${myTeam})">${alreadyInvited ? 'SENT' : 'INVITE'}</button>`;
+          div.innerHTML = `<div class="f-left"><div class="f-av">${safeName[0].toUpperCase()}</div><div style="min-width:0;"><div class="f-name">${safeName}</div><div class="f-online">${p.online ? '● ONLINE' : '○ OFFLINE'} • LV ${p.level || 1}</div></div></div>${actionHtml}`;
+          list.appendChild(div);
+        });
+      } catch (e) {
+        console.warn('renderLobbyList fallback:', e);
+      }
     }
 
     function initMultiplayer() {
@@ -2079,10 +2090,19 @@
       requestAnimationFrame(animate); const now = performance.now(), dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now; const t = now * 0.001;
       if (ramFlagMesh) ramFlagMesh.rotation.y = Math.sin(t * 5) * 0.25;
       if (gameMode === 'lobby') {
-        mapGroup.visible = false; lobbyGroup.visible = true;
-        camera.position.set(0, 2.55, 8.2); camera.lookAt(0, 2.15, -2.5);
-        lobbyModels.forEach(m => { if (!m.isGLTF && m.parts) animateCharacter(m.parts, 'lobby_idle', t); });
-        renderer.render(scene, camera); return;
+        try {
+          mapGroup.visible = false;
+          lobbyGroup.visible = true;
+          if (lobbyModels.length === 0) rebuildLobbyModels();
+          renderer.setClearColor(0x182230, 1);
+          camera.position.set(0, 2.55, 8.2);
+          camera.lookAt(0, 2.15, -2.5);
+          lobbyModels.forEach(m => { if (!m.isGLTF && m.parts) animateCharacter(m.parts, 'lobby_idle', t); });
+          renderer.render(scene, camera);
+        } catch (err) {
+          console.warn('Lobby render fallback:', err);
+        }
+        return;
       }
 
       if (player.alive && player.meshObj) {
