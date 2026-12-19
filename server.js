@@ -53,3 +53,73 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log(`Bharat Battle Royale 3D running on http://localhost:${PORT}`));
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const { Server } = require('socket.io');
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: '*' } });
+
+const publicDir = path.join(__dirname, 'public');
+app.use(express.static(publicDir));
+app.use(express.static(__dirname));
+
+app.get('/health', (req, res) => res.status(200).send('OK'));
+
+const rooms = new Map();
+
+function getOrCreateRoom(code) {
+  const roomCode = (code || 'BHARAT-01').toUpperCase();
+  if (!rooms.has(roomCode)) {
+    rooms.set(roomCode, { code: roomCode, players: [], zone: { x: 0, z: 0, radius: 235 }, started: false });
+  }
+  return rooms.get(roomCode);
+}
+
+io.on('connection', (socket) => {
+  let currentRoomCode = 'BHARAT-01';
+
+  socket.on('joinRoom', ({ roomCode, name, charIdx, preferredTeam }) => {
+    const code = (roomCode || 'BHARAT-01').toUpperCase();
+    socket.leave(currentRoomCode);
+    currentRoomCode = code;
+    socket.join(code);
+
+    const room = getOrCreateRoom(code);
+    room.players = room.players.filter((p) => p.id !== socket.id);
+    room.players.push({
+      id: socket.id,
+      name: name || 'Player',
+      charIdx: Number(charIdx) || 0,
+      team: Number(preferredTeam) || 1,
+      hp: 100,
+      alive: true
+    });
+    io.to(code).emit('roomState', room);
+  });
+
+  socket.on('lobbyInvite', (payload) => { if (payload) socket.broadcast.emit('lobbyInvite', payload); });
+  socket.on('startMatch', () => {
+    const room = getOrCreateRoom(currentRoomCode);
+    room.started = true;
+    io.to(currentRoomCode).emit('matchStarted', { room });
+  });
+  socket.on('move', (data) => { socket.to(currentRoomCode).emit('playerMoved', { id: socket.id, ...data }); });
+  socket.on('shoot', (data) => { socket.to(currentRoomCode).emit('playerShot', { id: socket.id, ...data }); });
+  socket.on('hitPlayer', ({ targetId, dmg }) => { io.to(currentRoomCode).emit('playerDamaged', { targetId, dmg }); });
+  socket.on('playerKnocked', (data) => { socket.to(currentRoomCode).emit('playerKnocked', data); });
+  socket.on('revivePlayer', (data) => { io.to(currentRoomCode).emit('revivePlayer', data); });
+
+  socket.on('disconnect', () => {
+    const room = rooms.get(currentRoomCode);
+    if (room) {
+      room.players = room.players.filter((p) => p.id !== socket.id);
+      io.to(currentRoomCode).emit('roomState', room);
+    }
+  });
+});
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => console.log(`Bharat Battle Royale server running on port ${PORT}`));
